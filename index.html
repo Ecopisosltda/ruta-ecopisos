@@ -461,6 +461,15 @@
   .pago-badge.amb{background:var(--man); color:#231a00;}
   .ambar{color:color-mix(in srgb, var(--man) 70%, #000);}
 
+  /* --- Ficha ampliada y reversión --- */
+  .ficha-inst{max-width:620px;}
+  .ficha-head{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:6px;}
+  .ficha-fila{display:flex; gap:10px; padding:5px 0; border-bottom:1px dashed var(--line); font-size:14px;}
+  .ficha-fila .k{flex:0 0 120px; color:var(--muted); font-size:13px;}
+  .ficha-fila .v{flex:1; min-width:0; word-break:break-word;}
+  .ficha-texto{white-space:pre-wrap; background:color-mix(in srgb, var(--inst) 8%, var(--surface)); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:14px;}
+  .link-ficha{cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px;}
+  .banner.revertir{margin:10px 0 0; border-left:4px solid var(--hecho);}
   /* --- Vista mensual del maestro --- */
   .sem-mae{margin-bottom:16px;}
   .sem-mae-h{display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; padding:6px 2px 8px; font-weight:800; font-size:14px; border-bottom:2px solid var(--line); margin-bottom:8px;}
@@ -574,7 +583,7 @@
     histVisitasMes: todayStr().slice(0,7),
     seededDist:false, seededCond:false,
     maestros: [], maesReady:false, editandoMaestro:null, maeModo:'prox',
-    instMes: null, instSemana: null, instFiltroMaestro:'', instFiltroEstado:'', pagoPid:null,
+    instMes: null, instSemana: null, instFiltroMaestro:'', instFiltroEstado:'', pagoPid:null, fichaPid:null,
     lastPedidoNumero: null,
     editando: null,
     editandoDist: null,
@@ -1341,6 +1350,12 @@
       holder = document.createElement('div');
       holder.id = 'modal-holder';
       document.body.appendChild(holder);
+    }
+    if(state.fichaPid){
+      const p = byId(state.pedidos, state.fichaPid);
+      if(!p){ state.fichaPid = null; holder.innerHTML=''; return; }
+      holder.innerHTML = fichaInstModalHtml(p);
+      return;
     }
     if(state.cobroPid){
       const p = byId(state.pedidos, state.cobroPid);
@@ -2487,6 +2502,8 @@
       conformidad: prev.conformidad || null,
       estado: prev.estado || 'Pendiente',
       obs: prev.obs || '',
+      terminadaEn: prev.terminadaEn || null,
+      historial: prev.historial || [],
     }};
   }
   function aplicarModoInst(f, on){
@@ -2517,6 +2534,93 @@
         <button class="btn btn-ghost btn-small" type="button" onclick="AppRuta.enviarMaestro('${p.id}')">💬 Enviar trabajo al maestro</button>
         <button class="btn btn-ghost btn-small" type="button" onclick="AppRuta.copiarLinkMaestro('${m.id}')">🔗 Copiar link del maestro</button>
       </div>` : ''}
+    </div>`;
+  }
+
+  // ---------- terminadas hoy: el maestro puede revertir durante el mismo día ----------
+  function fechaLocalDeIso(iso){ try{ return iso ? isoDe(new Date(iso)) : ''; }catch(e){ return ''; } }
+  function terminadaHoy(p){
+    const i = instDe(p);
+    return i.estado==='Terminada' && !!i.terminadaEn && fechaLocalDeIso(i.terminadaEn)===todayStr();
+  }
+  function horaDeIso(iso){ try{ const d = new Date(iso); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }catch(e){ return ''; } }
+
+  // ---------- ficha ampliada de instalación (despachador) ----------
+  function fichaInstModalHtml(p){
+    const i = instDe(p); const t = TIPOS_INST[i.tipo];
+    const m = byId(state.maestros, i.maestroId);
+    const base = t ? t.serv.map(x=>x[0]) : [];
+    const serv = i.servicios || [];
+    const incluidos = serv.filter(x=>base.includes(x));
+    const extras = serv.filter(x=>!base.includes(x));
+    const noIncl = base.filter(x=>!serv.includes(x));
+    const items = itemsDe(p);
+    const c = cobroInfo(p); const pi = pagoInfo(p);
+    const dir = [p.direccionEntrega, p.comunaEntrega].filter(Boolean).join(', ');
+    const hist = Array.isArray(i.historial) ? i.historial.slice().reverse() : [];
+    const fila = (k, v)=> v ? `<div class="ficha-fila"><span class="k">${k}</span><span class="v">${v}</span></div>` : '';
+    return `<div class="modal-backdrop" onclick="if(event.target===this) AppRuta.cerrarFicha()">
+      <div class="modal ficha-inst">
+        <div class="ficha-head">
+          <div>
+            <h3 style="margin:0;">🔧 ${esc(t?t.label:'Instalación')}${i.m2?(' · '+esc(i.m2)+' m²'):''}</h3>
+            <div class="ro-note" style="margin:2px 0 0;">${pedIdLabel(p.numero)} · ${esc(p.cliente||'')}</div>
+          </div>
+          <span class="estado-inst ${estadoInstCls(i.estado)}">${i.estado==='Terminada'?'✓ ':''}${esc(i.estado||'Pendiente')}</span>
+        </div>
+
+        <div class="inst-sec">Estado (oficina)</div>
+        <div class="drv-actions">
+          ${ESTADOS_INST.map(e=>`<button class="${(i.estado||'Pendiente')===e?'on '+estadoInstCls(e):''}" onclick="AppRuta.marcarInst('${p.id}','${e}')">${e}</button>`).join('')}
+        </div>
+        <div class="ro-note" style="margin:4px 0 0;">La oficina puede corregir el estado en cualquier momento (por ejemplo, una instalación marcada como terminada por error).</div>
+
+        <div class="inst-sec">Trabajo</div>
+        ${fila('Fecha', esc(fmtFechaLarga(fechaInst(p)))+(i.hora?(' · '+esc(i.hora)):''))}
+        ${fila('Maestro', m ? (`<strong>${esc(m.nombre)}</strong>`+(m.telefono?(' · <a href="'+telUrl(m.telefono)+'">'+esc(m.telefono)+'</a>'):'')) : '<span style="color:var(--problema)">sin asignar</span>')}
+        ${fila('Producto', esc(i.producto||''))}
+        ${fila('Duración', esc(i.duracion||''))}
+        ${i.terminadaEn && i.estado==='Terminada' ? fila('Terminada', esc(fmtFechaLarga(fechaLocalDeIso(i.terminadaEn)))+' · '+horaDeIso(i.terminadaEn)) : ''}
+
+        <div class="inst-sec">Servicios incluidos</div>
+        ${incluidos.length ? `<ul class="serv-list">${incluidos.map(x=>`<li>✓ ${esc(x)}</li>`).join('')}</ul>` : '<div class="ro-note">Sin servicios marcados.</div>'}
+        ${noIncl.length ? `<div class="ro-note" style="margin-top:2px;">No incluidos: ${noIncl.map(esc).join(' · ')}</div>` : ''}
+
+        <div class="inst-sec">Servicios adicionales y descripción</div>
+        ${extras.length ? `<ul class="serv-list">${extras.map(x=>`<li>➕ ${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${i.descripcion ? `<div class="ficha-texto">${esc(i.descripcion)}</div>` : (extras.length ? '' : '<div class="ro-note">Sin servicios adicionales ni descripción.</div>')}
+
+        <div class="inst-sec">Cliente y lugar</div>
+        ${fila('Cliente', `<strong>${esc(p.cliente||'')}</strong>`)}
+        ${fila('Dirección', dir ? `<a href="${mapsUrl(p.direccionEntrega||'', p.comunaEntrega||'')}" target="_blank" rel="noopener">📍 ${esc(dir)}</a>` : '')}
+        ${fila('Teléfono', p.telefonoCliente ? `<a href="${telUrl(p.telefonoCliente)}">☎ ${esc(p.telefonoCliente)}</a> <a href="${waUrl(p.telefonoCliente)}" target="_blank" style="margin-left:6px;">💬 WhatsApp</a>` : '')}
+        ${fila('Acceso', esc(i.acceso||''))}
+        ${fila('Estado del lugar', esc(i.lugar||''))}
+
+        ${items.length ? `<div class="inst-sec">Material</div>${itemsHtml(items)}` : ''}
+
+        <div class="inst-sec">Observación del maestro</div>
+        ${i.obs ? `<div class="ficha-texto">${esc(i.obs)}</div>` : '<div class="ro-note">Sin observaciones.</div>'}
+
+        ${fotosDetalleHtml(p, {})}
+        <div class="inst-sec">Recepción conforme</div>
+        ${conformidadHtml(p, false)}
+
+        <div class="inst-sec">Valores</div>
+        ${fila('Proyecto cliente', c.valor==null ? '—' : `${fmtCLP(c.valor)} · abonado ${fmtCLP(c.abonado)} · saldo <strong>${fmtCLP(c.saldo)}</strong>`)}
+        ${fila('Pago al maestro', pi.valor==null ? '—' : `${fmtCLP(pi.valor)} · pagado ${fmtCLP(pi.abonado)} · saldo <strong>${fmtCLP(pi.saldo)}</strong>`)}
+
+        ${hist.length ? `<div class="inst-sec">Historial de estados</div>
+          <div class="ro-note" style="margin:0;">${hist.slice(0,10).map(h=>`${esc(fmtFechaLarga(fechaLocalDeIso(h.en)))} ${horaDeIso(h.en)} · ${h.de?esc(h.de)+' → ':''}<b>${esc(h.estado)}</b>${h.por?(' · '+esc(h.por)):''}`).join('<br>')}</div>` : ''}
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" onclick="AppRuta.cerrarFicha()">Cerrar</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-small" onclick="AppRuta.cerrarFicha(); AppRuta.abrirCobro('${p.id}')">💳 Abonos</button>
+            <button type="button" class="btn btn-ghost btn-small" onclick="AppRuta.cerrarFicha(); AppRuta.abrirPago('${p.id}')">💰 Pago</button>
+          </div>
+        </div>
+      </div>
     </div>`;
   }
 
@@ -2562,6 +2666,7 @@
     const modo = state.maeModo==='ant' ? 'mes' : (state.maeModo || 'prox');
     const todas = instalacionesDeMaestro(mid).map(p=>({p, f: fechaInst(p)}));
     const prox = todas.filter(x=> instDe(x.p).estado!=='Terminada').sort((a,b)=>(a.f+(instDe(a.p).hora||'')).localeCompare(b.f+(instDe(b.p).hora||'')));
+    const termHoy = todas.filter(x=> terminadaHoy(x.p)).sort((a,b)=>(instDe(a.p).terminadaEn||'').localeCompare(instDe(b.p).terminadaEn||''));
     root.innerHTML = `<div class="app">
       ${topbar(state.role.nombre)}
       <div class="seg seg-full" style="margin-top:14px;">
@@ -2570,7 +2675,9 @@
       </div>
       ${modo==='prox' ? `
         <div class="drv-head" style="margin-top:14px;"><h2>Tus instalaciones</h2><div class="sub">Revisa el trabajo antes de ir y marca el avance.</div></div>
-        ${prox.length ? prox.map(x=>renderInstCard(x.p, x.f)).join('') : `<div class="empty">No tienes instalaciones pendientes por ahora.</div>`}`
+        ${prox.length ? prox.map(x=>renderInstCard(x.p, x.f)).join('') : `<div class="empty">No tienes instalaciones pendientes por ahora.</div>`}
+        ${termHoy.length ? `<div class="drv-head" style="margin-top:18px;"><h2>✓ Terminadas hoy (${termHoy.length})</h2><div class="sub">Si marcaste alguna por error, puedes revertirla hasta las 23:59 de hoy.</div></div>
+          ${termHoy.map(x=>renderInstCard(x.p, x.f)).join('')}` : ''}`
       : maestroMesHtml(mid)}
     </div>`;
   }
@@ -2583,7 +2690,8 @@
     const adicionales = extra.concat(i.descripcion ? [i.descripcion] : []);
     const term = i.estado==='Terminada';
     const fotos = (i.fotos||[]).filter(f=>f.etapa!=='lugar' && adjVigente(f)).length;
-    return `<div class="res-inst ${term?'term':''}" ${term?'':`onclick="AppRuta.maeModo('prox')" style="cursor:pointer"`}>
+    const abrible = !term || terminadaHoy(p);
+    return `<div class="res-inst ${term?'term':''}" ${abrible?`onclick="AppRuta.maeModo('prox')" style="cursor:pointer"`:''}>
       <div class="res-top">
         <span class="res-f">${fmtFechaLarga(fechaInst(p))}</span>
         <span class="estado-inst ${estadoInstCls(i.estado)}">${term?'✓ ':''}${esc(i.estado||'Pendiente')}</span>
@@ -2597,6 +2705,7 @@
       <div class="res-pie">
         ${pi.valor!=null ? (pi.estado==='pagado' ? '<span class="pago-badge ok">✓ Pagado</span>' : `<span class="pago-badge pend">Por pagar ${fmtCLP(pi.saldo)}</span>`) : ''}
         ${i.conformidad?'<span class="ro-note" style="margin:0;">✍ Conformidad firmada</span>':''}
+        ${terminadaHoy(p)?'<span class="ro-note" style="margin:0;">↩ Revertible hoy</span>':''}
         ${fotos?`<span class="ro-note" style="margin:0;">📷 ${fotos} foto(s)</span>`:''}
       </div>
     </div>`;
@@ -2673,6 +2782,7 @@
         ${i.lugar?`🏠 ${esc(i.lugar)}<br>`:''}
         ${i.duracion?`⏱ Duración estimada: ${esc(i.duracion)}`:''}
       </div>
+      ${terminadaHoy(p) ? `<div class="banner revertir">✓ Marcada como terminada hoy a las ${horaDeIso(i.terminadaEn)}. ¿Fue un error? Elige el estado correcto abajo (solo hoy).</div>` : ''}
       <div class="drv-actions" style="margin-top:12px;">
         ${ESTADOS_INST.map(e=>`<button class="${(i.estado||'Pendiente')===e?'on '+estadoInstCls(e):''}" onclick="AppRuta.marcarInst('${p.id}','${e}')">${e}</button>`).join('')}
       </div>
@@ -2888,7 +2998,7 @@
     const t = TIPOS_INST[i.tipo];
     return `<div class="pago-row ${pi.estado}">
       <div class="pago-main">
-        <div class="pago-top"><strong>${esc(p.cliente||'')}</strong> ${pagoBadge(pi)}</div>
+        <div class="pago-top"><strong class="link-ficha" onclick="AppRuta.abrirFicha('${p.id}')">${esc(p.cliente||'')}</strong> ${pagoBadge(pi)}</div>
         <div class="stop-meta">
           ${fmtFechaLarga(fechaInst(p))} · ${esc(t?t.label:'Instalación')}${i.m2?(' · '+esc(i.m2)+' m²'):''} · 👷 ${esc(maestroNombre(i.maestroId)||'sin maestro')}<br>
           ${esc([p.direccionEntrega,p.comunaEntrega].filter(Boolean).join(', '))}${p.telefonoCliente?(' · ☎ '+esc(p.telefonoCliente)):''} · <span class="ro-note" style="margin:0;">${pedIdLabel(p.numero)} · ${esc(i.estado||'Pendiente')}</span>
@@ -2898,6 +3008,7 @@
         <div><span class="k">Valor</span><span>${pi.valor==null?'—':fmtCLP(pi.valor)}</span></div>
         <div><span class="k">Abonado</span><span>${fmtCLP(pi.abonado)}</span></div>
         <div><span class="k">Saldo</span><span class="${pi.estado==='pendiente'?'rojo':(pi.estado==='pagado'?'verde':'')}">${pi.saldo==null?'—':fmtCLP(pi.saldo)}</span></div>
+        <button class="btn btn-ghost btn-small" onclick="AppRuta.abrirFicha('${p.id}')">🔎 Ver ficha</button>
         <button class="btn btn-ghost btn-small" onclick="AppRuta.abrirPago('${p.id}')">💰 Pago</button>
       </div>
     </div>`;
@@ -3043,7 +3154,7 @@
     const ab = abonosClienteDe(p);
     return `<div class="pago-row ${c.estado==='cobrar'?'pendiente':(c.estado==='pagado'?'pagado':(c.estado==='pendiente'?'amarillo':''))}">
       <div class="pago-main">
-        <div class="pago-top"><strong>${esc(p.cliente||'')}</strong> ${cobroBadge(c)} <span class="estado-inst ${estadoInstCls(i.estado)}">${esc(i.estado||'Pendiente')}</span></div>
+        <div class="pago-top"><strong class="link-ficha" onclick="AppRuta.abrirFicha('${p.id}')">${esc(p.cliente||'')}</strong> ${cobroBadge(c)} <span class="estado-inst ${estadoInstCls(i.estado)}">${esc(i.estado||'Pendiente')}</span></div>
         <div class="stop-meta">
           ${fmtFechaLarga(fechaInst(p))} · ${esc(t?t.label:'Instalación')}${i.m2?(' · '+esc(i.m2)+' m²'):''} · 👷 ${esc(maestroNombre(i.maestroId)||'sin maestro')}<br>
           📍 ${esc([p.direccionEntrega,p.comunaEntrega].filter(Boolean).join(', '))}${p.telefonoCliente?(' · <a href="'+telUrl(p.telefonoCliente)+'">☎ '+esc(p.telefonoCliente)+'</a> <a href="'+waUrl(p.telefonoCliente)+'" target="_blank">💬</a>'):''}
@@ -3054,6 +3165,7 @@
         <div><span class="k">Proyecto</span><span>${c.valor==null?'—':fmtCLP(c.valor)}</span></div>
         <div><span class="k">Abonado</span><span class="verde">${fmtCLP(c.abonado)}</span></div>
         <div><span class="k">Saldo</span><span class="${c.estado==='cobrar'?'rojo':(c.estado==='pendiente'?'ambar':(c.estado==='pagado'?'verde':''))}">${c.saldo==null?'—':fmtCLP(c.saldo)}</span></div>
+        <button class="btn btn-ghost btn-small" onclick="AppRuta.abrirFicha('${p.id}')">🔎 Ver ficha</button>
         <button class="btn btn-ghost btn-small" onclick="AppRuta.abrirCobro('${p.id}')">💳 Abonos</button>
       </div>
     </div>`;
@@ -3718,6 +3830,8 @@
     semHoy(){ state.instSemana = todayStr(); render(); },
     cobroFiltro(v){ state.cobroFiltro = v; render(); },
     instIrMes(m){ state.instMes = m; state.cobroFiltro = 'cobrar'; render(); window.scrollTo(0,0); },
+    abrirFicha(pid){ state.fichaPid = pid; render(); },
+    cerrarFicha(){ state.fichaPid = null; render(); },
     abrirCobro(pid){ delete state.formDrafts['form-cobro']; state.cobroPid = pid; render(); },
     cerrarCobro(){ delete state.formDrafts['form-cobro']; state.cobroPid = null; render(); },
     async guardarValorCliente(pid){
@@ -3799,7 +3913,29 @@
     },
     async marcarInst(pid, estado){
       const p = byId(state.pedidos, pid); if(!p) return;
-      const inst = Object.assign({}, instDe(p), {estado, actualizadoEn:new Date().toISOString()});
+      const prev = instDe(p);
+      const actual = prev.estado || 'Pendiente';
+      if(actual===estado) return;
+      const esMaestro = !!(state.role && state.role.type==='maestro');
+      if(esMaestro){
+        if(actual==='Terminada' && !terminadaHoy(p)){
+          await customAlert('Esta instalación se terminó en un día anterior y ya no se puede cambiar desde aquí. Si hay un error, avisa a la oficina.');
+          return;
+        }
+        const quien = p.cliente ? (' de '+p.cliente) : '';
+        const futura = fechaInst(p) > todayStr();
+        const msg = estado==='Terminada'
+          ? (futura ? `⚠ Esta instalación está programada para el ${fmtFechaLarga(fechaInst(p))}, todavía no llega su fecha. ` : '') + `¿Confirmas que la instalación${quien} está TERMINADA? Solo podrás revertirlo durante el día de hoy.`
+          : (actual==='Terminada'
+            ? `¿Revertir la instalación${quien}? Pasará de "Terminada" a "${estado}".`
+            : `¿Cambiar la instalación${quien} a "${estado}"?`);
+        if(!await customConfirm(msg)) return;
+      } else {
+        if(!await customConfirm(`¿Cambiar el estado de la instalación${p.cliente?(' de '+p.cliente):''} de "${actual}" a "${estado}"?`)) return;
+      }
+      const ahora = new Date().toISOString();
+      const historial = (Array.isArray(prev.historial) ? prev.historial : []).concat([{de:actual, estado, en:ahora, por: esMaestro ? state.role.nombre : 'Oficina'}]).slice(-20);
+      const inst = Object.assign({}, prev, {estado, actualizadoEn:ahora, historial, terminadaEn: estado==='Terminada' ? ahora : null});
       p.inst = inst; render();
       await db.doc('pedidos/'+pid).update({inst});
       if(estado==='Terminada' && !inst.conformidad && state.role && state.role.type==='maestro'){
