@@ -461,6 +461,24 @@
   .pago-badge.amb{background:var(--man); color:#231a00;}
   .ambar{color:color-mix(in srgb, var(--man) 70%, #000);}
 
+  /* --- Horas extras --- */
+  .home-card.hc-horas{--hc:var(--enruta);}
+  .jor-card{background:var(--surface); border:1px solid var(--line); border-left:6px solid var(--enruta); border-radius:12px; padding:12px 14px; margin-top:14px;}
+  .jor-top{display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;}
+  .jor-marcas{display:flex; gap:14px; flex-wrap:wrap; margin-bottom:10px;}
+  .jor-marcas span{display:flex; flex-direction:column; font-size:15px;} .jor-marcas small{font-size:11.5px; color:var(--muted);}
+  .jor-btn{width:100%; justify-content:center; padding:14px; font-size:16px;}
+  .jor-dos{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+  .jor-cerrada{color:var(--hecho); font-weight:700;}
+  .horas-total{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:18px; text-align:center; margin:12px 0;}
+  .horas-total .k{display:block; color:var(--muted); font-size:13px;} .horas-total .v{display:block; font-size:34px; font-weight:800; color:var(--hecho);}
+  .tabla-horas{width:100%; border-collapse:collapse; font-size:13.5px; min-width:560px;}
+  .tabla-horas th, .tabla-horas td{padding:7px 8px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap;}
+  .tabla-horas th{font-size:12px; color:var(--muted); background:var(--surface-2);}
+  .tabla-horas tbody tr{cursor:pointer;} .tabla-horas tbody tr:hover{background:var(--surface-2);}
+  .tabla-horas tr.dim td{color:var(--muted);} .tabla-horas tr.con-extra .ext{color:var(--hecho); font-weight:700;}
+  .tabla-horas tfoot td{font-weight:800; border-bottom:none;} .tabla-horas tfoot .ext{color:var(--hecho);}
+  .tabla-horas sup{color:var(--problema); margin-left:2px;} .tabla-horas td small{color:var(--muted);}
   /* --- Ficha ampliada y reversión --- */
   .ficha-inst{max-width:620px;}
   .ficha-head{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:6px;}
@@ -583,7 +601,7 @@
     histVisitasMes: todayStr().slice(0,7),
     seededDist:false, seededCond:false,
     maestros: [], maesReady:false, editandoMaestro:null, maeModo:'prox',
-    instMes: null, instSemana: null, instFiltroMaestro:'', instFiltroEstado:'', pagoPid:null, fichaPid:null,
+    instMes: null, instSemana: null, instFiltroMaestro:'', instFiltroEstado:'', pagoPid:null, fichaPid:null, asistencia:[], asisMes:null, asisCond:'', asisEdit:null, horarioCid:null,
     lastPedidoNumero: null,
     editando: null,
     editandoDist: null,
@@ -1287,6 +1305,7 @@
       renderPicker(root);
       return;
     }
+    asegurarAsistencia();
     if(state.role.type==='despachador') renderDespachador(root);
     else if(state.role.type==='maestro') renderMaestro(root);
     else renderConductor(root);
@@ -1351,6 +1370,8 @@
       holder.id = 'modal-holder';
       document.body.appendChild(holder);
     }
+    if(state.asisEdit){ holder.innerHTML = asisModalHtml(); return; }
+    if(state.horarioCid){ holder.innerHTML = horarioModalHtml(); return; }
     if(state.fichaPid){
       const p = byId(state.pedidos, state.fichaPid);
       if(!p){ state.fichaPid = null; holder.innerHTML=''; return; }
@@ -1622,6 +1643,7 @@
     visitas: {label:'📅 Visitas', tabs:[]},
     instalaciones: {label:'🔧 Instalaciones', tabs:[], unica:'inst_mes'},
     pagos: {label:'💵 Pagos maestros', tabs:[], unica:'inst_sem'},
+    horas: {label:'⏱ Horas extras', tabs:[], unica:'horas'},
     config:  {label:'⚙ Configuración', tabs:[['dist','Distribuidores'],['cond','Conductores'],['enc','Encomienda'],['maes','👷 Maestros'],['apariencia','🎨 Colores']]},
   };
   function seccionDeTab(t){
@@ -1659,6 +1681,9 @@
           ${(()=>{ const ini = inicioSemana(todayStr()), fin = sumarDias(ini,6); const ls = instalacionesVigentes().filter(p=>fechaInst(p)>=ini && fechaInst(p)<=fin); const t = sumar(ls);
             return card('pagos','💵','Pagos maestros','Valor pactado de cada trabajo y total semanal por maestro',
               `<span class="hc-stats">Esta semana: <b>${fmtCLP(t.valor)}</b>${t.saldo?` · <b class="warn">${fmtCLP(t.saldo)}</b> por pagar`:(ls.length?' · <b style="color:var(--hecho)">pagado</b>':'')}</span>`); })()}
+          ${(()=>{ const cs = conductoresConHorario(); if(!cs.length) return ''; const mes = todayStr().slice(0,7);
+            return card('horas','⏱','Horas extras','Entrada y salida de conductores, horas extras del mes',
+              `<span class="hc-stats">${cs.map(c=>`${esc(c.nombre.split(' ')[0])}: <b>${fmtHM(resumenMesAsis(c.id, mes).total)}</b>`).join(' · ')}</span>`); })()}
           ${card('config','⚙','Configuración','Distribuidores · Conductores · Maestros · Encomienda · Colores','')}
         </div>
       </div>`;
@@ -1686,6 +1711,7 @@
     else if(state.tab==='maes') panel.innerHTML = viewMaestros();
     else if(state.tab==='inst_mes') panel.innerHTML = viewInstClientes();
     else if(state.tab==='inst_sem') panel.innerHTML = viewInstSemana();
+    else if(state.tab==='horas') panel.innerHTML = viewHorasExtras();
     else panel.innerHTML = viewConductores();
   }
 
@@ -3247,6 +3273,7 @@
       <div class="list-item">
         <div><strong>${esc(c.nombre)}</strong><div class="meta">${esc(c.vehiculo||'')} ${esc(c.patente||'')}</div></div>
         <div class="row">
+          <button class="icon-btn" style="width:auto;padding:6px 10px;" title="Horario y horas extras" onclick="AppRuta.abrirHorario('${c.id}')">⏱ Horario${c.horario&&c.horario.activo?' ✓':''}</button>
           <button class="icon-btn" style="width:auto;padding:6px 10px;" title="Copiar link directo para este conductor" onclick="AppRuta.copiarLinkRol('${c.id}')">🔗 Link</button>
           <button class="icon-btn" title="Eliminar" onclick="AppRuta.borrarCond('${c.id}','${esc(c.nombre)}')">✕</button>
         </div>
@@ -3266,6 +3293,234 @@
       </div>
       <div class="banner">Cada conductor debe entrar con su propio link (botón "🔗 Link" en cada fila) — así ve solo su ruta, sin poder pasar al perfil de despachador ni al de otro conductor.</div>
       <div class="card">${rows || '<div class="empty">Sin conductores.</div>'}</div>`;
+  }
+
+  // ---------- control de horario y horas extras (conductores) ----------
+  const HORARIO_DEF = {activo:false, ljIni:'09:00', ljFin:'18:00', vieIni:'09:00', vieFin:'17:30', colacion:30, minExtra:0};
+  const TIPOS_DIA = {'':'Día normal', feriado:'Feriado', libre:'Día libre / permiso', licencia:'Licencia', vacaciones:'Vacaciones'};
+  const CAMPOS_ASIS = [['entrada','Entrada'],['salida','Salida']];
+  function horarioDe(cid){ const c = byId(state.conductores, cid); return Object.assign({}, HORARIO_DEF, (c && c.horario) || {}); }
+  function conductoresConHorario(){ return state.conductores.filter(c=>c.horario && c.horario.activo).sort((a,b)=>a.nombre.localeCompare(b.nombre)); }
+  function hm(s){ if(!s || !/^\d{1,2}:\d{2}/.test(s)) return null; const [h,m] = s.split(':').map(Number); return h*60+m; }
+  function horaAhora(){ const d = new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+  function fmtHM(min, corto){
+    const neg = min < 0; min = Math.abs(Math.round(min||0));
+    const h = Math.floor(min/60), m = min%60;
+    if(corto) return (neg?'-':'')+h+':'+String(m).padStart(2,'0');
+    return (neg?'-':'')+(h?h+' h':'')+(h&&m?' ':'')+(m||!h?m+' min':'');
+  }
+  function asisId(cid, fecha){ return cid+'_'+fecha; }
+  function asisDe(cid, fecha){ return state.asistencia.find(a=>a.conductorId===cid && a.fecha===fecha) || null; }
+  function jornadaMin(h, fecha, tipo){
+    if(tipo) return 0;
+    const dow = fechaDe(fecha).getDay();
+    const col = Number(h.colacion)||0;
+    if(dow>=1 && dow<=4) return Math.max(0, (hm(h.ljFin)-hm(h.ljIni)) - col);
+    if(dow===5) return Math.max(0, (hm(h.vieFin)-hm(h.vieIni)) - col);
+    return 0;
+  }
+  function calcDia(reg, h){
+    const fecha = reg.fecha, tipo = reg.tipo||'';
+    const jornada = jornadaMin(h, fecha, tipo);
+    const e = hm(reg.entrada), s = hm(reg.salida);
+    if(e==null || s==null) return {fecha, jornada, completo:false, trabajado:null, extra:null, cuenta:0};
+    let bruto = s - e; if(bruto < 0) bruto += 1440;
+    const col = jornada>0 ? (Number(h.colacion)||0) : 0;
+    const trabajado = Math.max(0, bruto - col);
+    const extra = trabajado - jornada;
+    const min = Math.max(1, Number(h.minExtra)||0);
+    const cuenta = extra >= min ? extra : 0;
+    return {fecha, jornada, completo:true, trabajado, extra, cuenta, colacion:col};
+  }
+  function resumenMesAsis(cid, mes){
+    const h = horarioDe(cid);
+    const regs = state.asistencia.filter(a=>a.conductorId===cid && (a.fecha||'').slice(0,7)===mes);
+    let total = 0, dias = 0, incompletos = 0, manuales = 0;
+    regs.forEach(r=>{
+      const c = calcDia(r, h);
+      if(r.entrada || r.salida) dias++;
+      if((r.entrada || r.salida) && !c.completo && r.fecha < todayStr()) incompletos++;
+      total += c.cuenta;
+      if(Object.values(r.fuentes||{}).some(f=>f!=='boton')) manuales++;
+    });
+    return {total, dias, incompletos, manuales, regs};
+  }
+  function mesLabel(mes){ const [y,m] = mes.split('-').map(Number); return MESES_L[m-1]+' '+y; }
+  function moverMes(mes, n){ const [y,m] = mes.split('-').map(Number); const d = new Date(y, m-1+n, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+
+  // --- suscripción (el conductor solo descarga lo suyo) ---
+  let asisUnsub = null, asisKey = '';
+  function asegurarAsistencia(){
+    if(!db || !state.role) return;
+    const r = state.role;
+    const key = r.type==='despachador' ? 'todos' : (r.type==='conductor' || !r.type ? 'c:'+r.id : '');
+    if(key===asisKey) return;
+    if(asisUnsub){ try{ asisUnsub(); }catch(e){} asisUnsub = null; }
+    asisKey = key; state.asistencia = [];
+    if(!key) return;
+    const q = key==='todos' ? db.collection('asistencia') : db.collection('asistencia').where('conductorId','==',r.id);
+    asisUnsub = q.onSnapshot(snap=>{ state.asistencia = snap.docs.map(d=>Object.assign({id:d.id}, d.data())); render(); }, ()=>{});
+  }
+
+  // --- vista del conductor: tarjeta de jornada de hoy ---
+  function jornadaHoyHtml(cid){
+    const h = horarioDe(cid); if(!h.activo) return '';
+    const hoy = todayStr();
+    const r = asisDe(cid, hoy) || {};
+    let acciones;
+    if(!r.entrada) acciones = `<button class="btn btn-primary jor-btn" onclick="AppRuta.marcarHora('entrada')">▶ Marcar entrada</button>`;
+    else if(!r.salida) acciones = `<button class="btn btn-primary jor-btn" onclick="AppRuta.marcarHora('salida')">⏹ Marcar salida</button>`;
+    else acciones = `<div class="jor-cerrada">✓ Jornada de hoy registrada</div>`;
+    const marcas = CAMPOS_ASIS.filter(([k])=>r[k]).map(([k,l])=>`<span><small>${l}</small><b>${esc(r[k])}</b>${(r.fuentes||{})[k] && r.fuentes[k]!=='boton'?' ✎':''}</span>`).join('');
+    return `<div class="jor-card">
+      <div class="jor-top"><strong>⏱ Mi jornada de hoy</strong><button class="btn btn-ghost btn-small" onclick="AppRuta.abrirAsis('${cid}','${hoy}','conductor')">✎ Ingresar a mano</button></div>
+      ${marcas?`<div class="jor-marcas">${marcas}</div>`:''}
+      ${acciones}
+    </div>`;
+  }
+  // --- vista del conductor: solo el total del mes ---
+  function misHorasHtml(cid){
+    const mes = state.asisMes || todayStr().slice(0,7);
+    const t = resumenMesAsis(cid, mes);
+    const ant = resumenMesAsis(cid, moverMes(mes,-1));
+    return `<div class="drv-head" style="margin-top:14px;">
+        <h2>Mis horas extras</h2>
+        <div class="fecha-nav" style="margin-top:6px;">
+          <button class="icon-btn" onclick="AppRuta.asisMes(-1)">◀</button>
+          <strong class="agenda-tit">${mesLabel(mes)}</strong>
+          <button class="icon-btn" onclick="AppRuta.asisMes(1)">▶</button>
+        </div>
+      </div>
+      <div class="horas-total"><span class="k">Horas extras del mes</span><span class="v">${fmtHM(t.total)}</span></div>
+      <div class="kpis">
+        <div class="kpi"><span class="k">Días registrados</span><span class="v">${t.dias}</span></div>
+        <div class="kpi"><span class="k">${mesLabel(moverMes(mes,-1))}</span><span class="v">${fmtHM(ant.total)}</span></div>
+      </div>
+      ${t.incompletos ? `<div class="banner warn">Tienes ${t.incompletos} día(s) sin entrada o salida registrada. Avisa a la oficina para corregirlos.</div>` : ''}
+      <div class="ro-note">El detalle día a día lo revisa la oficina. Si olvidaste marcar, usa "✎ Ingresar a mano" el mismo día o al día siguiente.</div>`;
+  }
+
+  // --- despachador: sección Horas extras ---
+  function viewHorasExtras(){
+    const conds = conductoresConHorario();
+    if(!conds.length) return `<div class="banner warn">Ningún conductor tiene activado el control de horario. Actívalo en Configuración → Conductores → "⏱ Horario".</div>`;
+    let cid = state.asisCond; if(!byId(conds, cid)) cid = conds[0].id;
+    const mes = state.asisMes || todayStr().slice(0,7);
+    const h = horarioDe(cid);
+    const t = resumenMesAsis(cid, mes);
+    const [y,m] = mes.split('-').map(Number);
+    const ultimo = new Date(y, m, 0).getDate();
+    const hoy = todayStr();
+    const DOW = ['dom','lun','mar','mié','jue','vie','sáb'];
+    const filas = [];
+    for(let d=1; d<=ultimo; d++){
+      const f = `${mes}-${String(d).padStart(2,'0')}`;
+      const r = asisDe(cid, f);
+      const dow = fechaDe(f).getDay();
+      if(!r && f > hoy) continue;
+      const finde = dow===0 || dow===6;
+      if(!r){
+        filas.push(`<tr class="${finde?'dim':'falta'}" onclick="AppRuta.abrirAsis('${cid}','${f}','oficina')"><td>${DOW[dow]} ${d}</td><td colspan="4">${finde?'Fin de semana':'<span class="rojo">Sin registro</span>'}</td><td></td></tr>`);
+        continue;
+      }
+      const c = calcDia(r, h);
+      const man = k => (r.fuentes||{})[k] && r.fuentes[k]!=='boton' ? `<sup title="Ingresado a mano (${esc(r.fuentes[k])})">✎</sup>` : '';
+      filas.push(`<tr class="${c.cuenta?'con-extra':''} ${r.tipo?'dim':''}" onclick="AppRuta.abrirAsis('${cid}','${f}','oficina')">
+        <td>${DOW[dow]} ${d}${r.tipo?`<br><small>${esc(TIPOS_DIA[r.tipo]||r.tipo)}</small>`:''}</td>
+        <td>${esc(r.entrada||'—')}${man('entrada')}</td>
+        <td>${esc(r.salida||'—')}${man('salida')}</td>
+        <td>${c.completo?fmtHM(c.trabajado,true):'<span class="rojo">incompleto</span>'}</td>
+        <td>${fmtHM(c.jornada,true)}</td>
+        <td class="ext">${c.completo ? (c.cuenta ? '+'+fmtHM(c.cuenta,true) : `<span class="ro-note" style="margin:0">${c.extra<0?fmtHM(c.extra,true):'0:00'}</span>`) : ''}${r.obs?` <span title="${esc(r.obs)}">💬</span>`:''}</td>
+      </tr>`);
+    }
+    const opts = conds.map(c=>`<option value="${esc(c.id)}" ${c.id===cid?'selected':''}>${esc(c.nombre)}</option>`).join('');
+    return `<div class="ruta-controls">
+        <div><label>Conductor</label><select onchange="AppRuta.asisCond(this.value)">${opts}</select></div>
+        <div><label>Mes</label><div class="fecha-nav" style="margin-top:0;">
+          <button class="icon-btn" onclick="AppRuta.asisMes(-1)">◀</button>
+          <strong class="agenda-tit">${mesLabel(mes)}</strong>
+          <button class="icon-btn" onclick="AppRuta.asisMes(1)">▶</button>
+        </div></div>
+      </div>
+      <div class="kpis">
+        <div class="kpi ok"><span class="k">Horas extras</span><span class="v">${fmtHM(t.total)}</span></div>
+        <div class="kpi"><span class="k">Días trabajados</span><span class="v">${t.dias}</span></div>
+        <div class="kpi ${t.incompletos?'pend':''}"><span class="k">Incompletos</span><span class="v">${t.incompletos}</span></div>
+        <div class="kpi"><span class="k">Con ingreso a mano</span><span class="v">${t.manuales}</span></div>
+      </div>
+      <div class="ro-note" style="margin:-4px 0 10px;">Jornada: lun–jue ${esc(h.ljIni)}–${esc(h.ljFin)}, vie ${esc(h.vieIni)}–${esc(h.vieFin)}, colación ${h.colacion} min${Number(h.minExtra)?`, cuenta extra desde ${h.minExtra} min por día`:''}. Los días bajo la jornada no descuentan; sábado, domingo y feriados trabajados cuentan completos. ✎ = ingresado a mano. Toca un día para corregirlo.</div>
+      <div class="card" style="padding:0;overflow-x:auto;">
+        <table class="tabla-horas">
+          <thead><tr><th>Día</th><th>Entrada</th><th>Salida</th><th>Trabajado</th><th>Jornada</th><th>Extra</th></tr></thead>
+          <tbody>${filas.join('')}</tbody>
+          <tfoot><tr><td colspan="5">Total horas extras ${mesLabel(mes)}</td><td class="ext">${fmtHM(t.total,true)}</td></tr></tfoot>
+        </table>
+      </div>
+      <div style="margin-top:12px;"><button class="btn btn-ghost" onclick="AppRuta.excelHoras('${cid}')">⬇ Descargar Excel del mes</button></div>`;
+  }
+
+  // --- modal: ingreso/corrección de un día ---
+  function asisModalHtml(){
+    const {cid, fecha, por} = state.asisEdit;
+    const c = byId(state.conductores, cid);
+    const r = asisDe(cid, fecha) || {};
+    const ofi = por==='oficina';
+    const hoy = todayStr(), ayer = sumarDias(hoy,-1);
+    return `<div class="modal-backdrop" onclick="if(event.target===this) AppRuta.cerrarAsis()">
+      <div class="modal" style="max-width:440px;">
+        <h3>${ofi?'Corregir jornada':'Ingresar horario a mano'}</h3>
+        <p class="ro-note" style="margin-top:-6px;">${esc(c?c.nombre:'')}</p>
+        <form id="form-asis" onsubmit="return AppRuta.guardarAsis(event)">
+          ${ofi ? `<label>Fecha</label><div class="ro-note" style="margin:0 0 10px;font-size:14px;color:var(--ink);">${fmtFechaLarga(fecha)}</div>`
+            : `<label>Día</label><select name="fecha" onchange="AppRuta.abrirAsis('${cid}', this.value, 'conductor')">
+                <option value="${hoy}" ${fecha===hoy?'selected':''}>Hoy · ${fmtFechaLarga(hoy)}</option>
+                <option value="${ayer}" ${fecha===ayer?'selected':''}>Ayer · ${fmtFechaLarga(ayer)}</option>
+              </select>`}
+          <div class="field-row">
+            <div><label>Entrada</label><input type="time" name="entrada" value="${esc(r.entrada||'')}"></div>
+            <div><label>Salida</label><input type="time" name="salida" value="${esc(r.salida||'')}"></div>
+          </div>
+          <div class="ro-note" style="margin:-4px 0 10px;">En días hábiles se descuentan ${horarioDe(cid).colacion} min de colación.</div>
+          ${ofi ? `<label>Tipo de día</label><select name="tipo">${Object.entries(TIPOS_DIA).map(([k,l])=>`<option value="${k}" ${(r.tipo||'')===k?'selected':''}>${l}</option>`).join('')}</select>` : ''}
+          <label>Comentario ${ofi?'':'(por qué se ingresa a mano)'}</label>
+          <input name="obs" value="${esc(r.obs||'')}" placeholder="${ofi?'Ej: viaje a San José de Maipo':'Ej: se me olvidó marcar la salida'}">
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" onclick="AppRuta.cerrarAsis()">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Guardar</button>
+          </div>
+        </form>
+      </div>
+    </div>`;
+  }
+  // --- modal: configurar horario de un conductor ---
+  function horarioModalHtml(){
+    const cid = state.horarioCid; const c = byId(state.conductores, cid); const h = horarioDe(cid);
+    return `<div class="modal-backdrop" onclick="if(event.target===this) AppRuta.cerrarHorario()">
+      <div class="modal" style="max-width:460px;">
+        <h3>⏱ Horario de ${esc(c?c.nombre:'')}</h3>
+        <form onsubmit="return AppRuta.guardarHorario(event)">
+          <label class="serv-chk"><input type="checkbox" name="activo" ${h.activo?'checked':''}> Activar control de horario y horas extras</label>
+          <div class="field-row">
+            <div><label>Lun a jue · entrada</label><input type="time" name="ljIni" value="${esc(h.ljIni)}" required></div>
+            <div><label>Lun a jue · salida</label><input type="time" name="ljFin" value="${esc(h.ljFin)}" required></div>
+          </div>
+          <div class="field-row">
+            <div><label>Viernes · entrada</label><input type="time" name="vieIni" value="${esc(h.vieIni)}" required></div>
+            <div><label>Viernes · salida</label><input type="time" name="vieFin" value="${esc(h.vieFin)}" required></div>
+          </div>
+          <div class="field-row">
+            <div><label>Colación (min)</label><input type="number" min="0" name="colacion" value="${esc(h.colacion)}"></div>
+            <div><label>Contar extra desde (min/día)</label><input type="number" min="0" name="minExtra" value="${esc(h.minExtra)}"></div>
+          </div>
+          <div class="ro-note">"Contar extra desde": déjalo en 0 para contar todo minuto sobre la jornada, o pon por ejemplo 30 para ignorar días con menos de 30 min extra.</div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" onclick="AppRuta.cerrarHorario()">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Guardar</button>
+          </div>
+        </form>
+      </div>
+    </div>`;
   }
 
   function visitasVisiblesHoy(conductorId, fecha){
@@ -3301,10 +3556,16 @@
       : '👁 Día futuro: solo lectura. Podrás marcar estados ese mismo día.'}</div>` : '';
     const modo = state.drvModo || 'ruta';
     const misVis = state.visitas.filter(v=>v.conductorId===state.role.id && v.estado!=='Anulado');
-    const toggle = misVis.length || modo==='agenda' ? `<div class="seg seg-full" style="margin-top:14px;">
+    const conHorario = horarioDe(state.role.id).activo;
+    const toggle = misVis.length || modo==='agenda' || conHorario ? `<div class="seg seg-full" style="margin-top:14px;">
         <button class="${modo==='ruta'?'on':''}" onclick="AppRuta.drvModo('ruta')">🚚 Mi ruta</button>
-        <button class="${modo==='agenda'?'on':''}" onclick="AppRuta.drvModo('agenda')">📅 Agenda de visitas</button>
+        ${misVis.length || modo==='agenda' ? `<button class="${modo==='agenda'?'on':''}" onclick="AppRuta.drvModo('agenda')">📅 Visitas</button>` : ''}
+        ${conHorario ? `<button class="${modo==='horas'?'on':''}" onclick="AppRuta.drvModo('horas')">⏱ Mis horas</button>` : ''}
       </div>` : '';
+    if(modo==='horas' && conHorario){
+      root.innerHTML = `<div class="app">${topbar(state.role.nombre)}${toggle}${jornadaHoyHtml(state.role.id)}${misHorasHtml(state.role.id)}</div>`;
+      return;
+    }
     if(modo==='agenda'){
       const ag = agendaCtx('drv');
       root.innerHTML = `<div class="app">
@@ -3318,6 +3579,7 @@
     root.innerHTML = `<div class="app">
       ${topbar(state.role.nombre)}
       ${toggle}
+      ${esHoy && conHorario ? jornadaHoyHtml(state.role.id) : ''}
       <div class="drv-head"><h2>${titulo}</h2><div class="sub">${diaNombre} ${fmtFechaCorta(fecha)} · ${legs.length} parada(s) · ${visitas.length} visita(s) técnica(s)</div>
         <div class="fecha-nav">
           <button class="icon-btn" title="Día anterior" onclick="AppRuta.drvDia(-1)">◀</button>
@@ -3830,6 +4092,84 @@
     semHoy(){ state.instSemana = todayStr(); render(); },
     cobroFiltro(v){ state.cobroFiltro = v; render(); },
     instIrMes(m){ state.instMes = m; state.cobroFiltro = 'cobrar'; render(); window.scrollTo(0,0); },
+    asisMes(n){ state.asisMes = moverMes(state.asisMes || todayStr().slice(0,7), n); render(); },
+    asisCond(v){ state.asisCond = v; render(); },
+    abrirHorario(cid){ state.horarioCid = cid; render(); },
+    cerrarHorario(){ state.horarioCid = null; render(); },
+    async guardarHorario(ev){
+      ev.preventDefault(); const f = ev.target;
+      const horario = {activo:f.activo.checked, ljIni:f.ljIni.value, ljFin:f.ljFin.value, vieIni:f.vieIni.value, vieFin:f.vieFin.value,
+        colacion: Math.max(0, parseInt(f.colacion.value,10)||0), minExtra: Math.max(0, parseInt(f.minExtra.value,10)||0)};
+      const cid = state.horarioCid; state.horarioCid = null;
+      const c = byId(state.conductores, cid); if(c) c.horario = horario;
+      render();
+      await db.doc('conductores/'+cid).update({horario});
+      return false;
+    },
+    async marcarHora(campo){
+      const cid = state.role.id; const hoy = todayStr(); const hora = horaAhora();
+      const nombres = {entrada:'tu ENTRADA', salida:'tu SALIDA'};
+      if(!await customConfirm(`¿Registrar ${nombres[campo]} a las ${hora}?`)) return;
+      const prev = asisDe(cid, hoy) || {};
+      const data = {conductorId:cid, fecha:hoy, [campo]:hora,
+        fuentes: Object.assign({}, prev.fuentes||{}, {[campo]:'boton'}),
+        marcadoEn: Object.assign({}, prev.marcadoEn||{}, {[campo]:new Date().toISOString()})};
+      const local = Object.assign({id:asisId(cid,hoy)}, prev, data);
+      state.asistencia = state.asistencia.filter(a=>a.id!==local.id).concat([local]); render();
+      await db.doc('asistencia/'+asisId(cid,hoy)).set(data, {merge:true});
+    },
+    abrirAsis(cid, fecha, por){
+      if(por==='conductor'){ const hoy = todayStr(); if(fecha!==hoy && fecha!==sumarDias(hoy,-1)) fecha = hoy; }
+      state.asisEdit = {cid, fecha, por}; render();
+    },
+    cerrarAsis(){ state.asisEdit = null; render(); },
+    async guardarAsis(ev){
+      ev.preventDefault(); const f = ev.target;
+      const {cid, por} = state.asisEdit; const fecha = state.asisEdit.fecha;
+      const prev = asisDe(cid, fecha) || {};
+      const fuentes = Object.assign({}, prev.fuentes||{});
+      const data = {conductorId:cid, fecha};
+      let cambios = 0;
+      CAMPOS_ASIS.forEach(([k])=>{
+        const v = f[k].value || '';
+        if(v !== (prev[k]||'')){ data[k] = v; cambios++; if(v) fuentes[k] = por==='oficina' ? 'oficina' : 'manual'; else delete fuentes[k]; }
+      });
+      if(f.tipo && f.tipo.value !== (prev.tipo||'')){ data.tipo = f.tipo.value; cambios++; }
+      if(f.obs.value.trim() !== (prev.obs||'')){ data.obs = f.obs.value.trim(); cambios++; }
+      if(data.entrada===undefined && !prev.entrada && data.salida){ /* salida sin entrada: se permite, queda incompleto */ }
+      const e = hm(f.entrada.value), s = hm(f.salida.value);
+      if(e!=null && s!=null && s<=e && !await customConfirm('La salida es anterior o igual a la entrada. ¿Es una jornada que terminó después de medianoche?')) return false;
+      state.asisEdit = null;
+      if(!cambios){ render(); return false; }
+      data.fuentes = fuentes;
+      data.editado = {por: por==='oficina' ? 'Oficina' : ((state.role&&state.role.nombre)||'Conductor'), en:new Date().toISOString()};
+      const local = Object.assign({id:asisId(cid,fecha)}, prev, data);
+      state.asistencia = state.asistencia.filter(a=>a.id!==local.id).concat([local]); render();
+      await db.doc('asistencia/'+asisId(cid,fecha)).set(data, {merge:true});
+      return false;
+    },
+    excelHoras(cid){
+      if(typeof XLSX==='undefined'){ customAlert('No se pudo cargar el generador de Excel. Revisa la conexión.'); return; }
+      const mes = state.asisMes || todayStr().slice(0,7);
+      const c = byId(state.conductores, cid); const h = horarioDe(cid);
+      const t = resumenMesAsis(cid, mes);
+      const regs = t.regs.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha));
+      const DOW = ['dom','lun','mar','mié','jue','vie','sáb'];
+      const aoa = [['Horas extras '+(c?c.nombre:'')+' · '+mesLabel(mes)], [`Jornada lun–jue ${h.ljIni}–${h.ljFin} · vie ${h.vieIni}–${h.vieFin} · colación ${h.colacion} min`], [],
+        ['Fecha','Día','Tipo','Entrada','Salida','Trabajado (h)','Jornada (h)','Diferencia (h)','Horas extras (h)','Ingreso a mano','Comentario']];
+      regs.forEach(r=>{
+        const x = calcDia(r, h);
+        const man = CAMPOS_ASIS.filter(([k])=>(r.fuentes||{})[k] && r.fuentes[k]!=='boton').map(([k,l])=>l+' ('+r.fuentes[k]+')').join(', ');
+        const hr = v => v==null ? '' : Math.round(v/60*100)/100;
+        aoa.push([r.fecha, DOW[fechaDe(r.fecha).getDay()], TIPOS_DIA[r.tipo||''], r.entrada||'', r.salida||'',
+          hr(x.trabajado), hr(x.jornada), x.completo?hr(x.extra):'', x.completo?hr(x.cuenta):'', man, r.obs||'']);
+      });
+      aoa.push([]); aoa.push(['','','','','','','','TOTAL', Math.round(t.total/60*100)/100, fmtHM(t.total)]);
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [{wch:11},{wch:5},{wch:12},{wch:8},{wch:8},{wch:11},{wch:10},{wch:12},{wch:14},{wch:28},{wch:30}];
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Horas '+mes);
+      XLSX.writeFile(wb, `Horas_extras_${(c?c.nombre:'conductor').replace(/\s+/g,'_')}_${mes}.xlsx`);
+    },
     abrirFicha(pid){ state.fichaPid = pid; render(); },
     cerrarFicha(){ state.fichaPid = null; render(); },
     abrirCobro(pid){ delete state.formDrafts['form-cobro']; state.cobroPid = pid; render(); },
