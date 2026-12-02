@@ -1681,9 +1681,10 @@
           ${(()=>{ const ini = inicioSemana(todayStr()), fin = sumarDias(ini,6); const ls = instalacionesVigentes().filter(p=>fechaInst(p)>=ini && fechaInst(p)<=fin); const t = sumar(ls);
             return card('pagos','💵','Pagos maestros','Valor pactado de cada trabajo y total semanal por maestro',
               `<span class="hc-stats">Esta semana: <b>${fmtCLP(t.valor)}</b>${t.saldo?` · <b class="warn">${fmtCLP(t.saldo)}</b> por pagar`:(ls.length?' · <b style="color:var(--hecho)">pagado</b>':'')}</span>`); })()}
-          ${(()=>{ const cs = conductoresConHorario(); if(!cs.length) return ''; const mes = todayStr().slice(0,7);
+          ${(()=>{ const cs = conductoresConHorario(); const mes = todayStr().slice(0,7);
             return card('horas','⏱','Horas extras','Entrada y salida de conductores, horas extras del mes',
-              `<span class="hc-stats">${cs.map(c=>`${esc(c.nombre.split(' ')[0])}: <b>${fmtHM(resumenMesAsis(c.id, mes).total)}</b>`).join(' · ')}</span>`); })()}
+              cs.length ? `<span class="hc-stats">${cs.map(c=>`${esc(c.nombre.split(' ')[0])}: <b>${fmtHM(resumenMesAsis(c.id, mes).total)}</b>`).join(' · ')}</span>`
+                : `<span class="hc-stats">Sin conductores activados todavía</span>`); })()}
           ${card('config','⚙','Configuración','Distribuidores · Conductores · Maestros · Encomienda · Colores','')}
         </div>
       </div>`;
@@ -3403,7 +3404,8 @@
   // --- despachador: sección Horas extras ---
   function viewHorasExtras(){
     const conds = conductoresConHorario();
-    if(!conds.length) return `<div class="banner warn">Ningún conductor tiene activado el control de horario. Actívalo en Configuración → Conductores → "⏱ Horario".</div>`;
+    if(!conds.length) return `<div class="banner warn">Ningún conductor tiene activado el control de horario todavía.</div>
+      <div class="card">${state.conductores.length ? state.conductores.map(c=>`<div class="list-item"><div><strong>${esc(c.nombre)}</strong></div><button class="btn btn-primary btn-small" onclick="AppRuta.abrirHorario('${c.id}')">⏱ Activar horario</button></div>`).join('') : '<div class="empty">Sin conductores.</div>'}</div>`;
     let cid = state.asisCond; if(!byId(conds, cid)) cid = conds[0].id;
     const mes = state.asisMes || todayStr().slice(0,7);
     const h = horarioDe(cid);
